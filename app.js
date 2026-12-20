@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   makeBaochuTower, makeLeifengTower, makeLiuheTower, makeChenghuangGe,
   makeTemple, makeBellTower, makeShrine, makePavilion, makeBridge,
-  makeDuanqiao, makeWillow, buildLotusField,
+  makeDuanqiao, makeStoneArchBridge, makeWillow, buildLotusField,
 } from './models.js';
 
 const canvas = document.getElementById('c');
@@ -257,6 +257,157 @@ function makeCauseway(a, b, width, hMid, bridgeCount, title, desc) {
   scene.add(g);
 }
 
+// ---------- 堤边行道树（一柳一桃，InstancedMesh 高效） ----------
+function plantCausewayTrees(len, width, hMid) {
+  const grp = new THREE.Group();
+  const step = 13;                    // 相邻株位间距
+  const n = Math.floor(len / step);   // 沿堤株位数
+  const off = width / 2 + 0.5;        // 距堤中心横向距离
+
+  // 柳树
+  const wTrunkGeo = new THREE.CylinderGeometry(0.3, 0.5, 4.5, 6);
+  const wTrunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.95 });
+  const wCrownGeo = new THREE.SphereGeometry(2.1, 8, 6);
+  const wCrownMat = new THREE.MeshStandardMaterial({ color: 0x7db356, roughness: 0.95 });
+  const wBranchGeo = new THREE.CylinderGeometry(0.05, 0.12, 3.4, 4);
+  const wBranchMat = new THREE.MeshStandardMaterial({ color: 0x8fbf5a, roughness: 0.95 });
+  // 桃树
+  const pTrunkGeo = new THREE.CylinderGeometry(0.26, 0.45, 4.0, 6);
+  const pTrunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3421, roughness: 0.95 });
+  const pCrownGeo = new THREE.SphereGeometry(1.8, 8, 6);
+  const pCrownMat = new THREE.MeshStandardMaterial({ color: 0x4a7a3a, roughness: 0.95 });
+  const pFlowerGeo = new THREE.SphereGeometry(0.3, 6, 5);
+  const pFlowerMat = new THREE.MeshStandardMaterial({ color: 0xf5a0c0, roughness: 0.6 });
+
+  const willowPos = [], peachPos = [];
+  for (let i = 0; i < n; i++) {
+    const z = -len / 2 + (i + 0.5) * step;
+    const isWillow = (i % 2 === 0);
+    for (const sx of [-1, 1]) {
+      (isWillow ? willowPos : peachPos).push([sx * off, z]);
+    }
+  }
+  const nW = willowPos.length, nP = peachPos.length;
+  const BRANCHES = 11, FLOWERS = 9;
+
+  const wTrunks = new THREE.InstancedMesh(wTrunkGeo, wTrunkMat, nW);
+  const wCrowns = new THREE.InstancedMesh(wCrownGeo, wCrownMat, nW);
+  const wBranches = new THREE.InstancedMesh(wBranchGeo, wBranchMat, nW * BRANCHES);
+  const pTrunks = new THREE.InstancedMesh(pTrunkGeo, pTrunkMat, nP);
+  const pCrowns = new THREE.InstancedMesh(pCrownGeo, pCrownMat, nP);
+  const pFlowers = new THREE.InstancedMesh(pFlowerGeo, pFlowerMat, nP * FLOWERS);
+
+  const m4 = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const v = new THREE.Vector3();
+  const sc = new THREE.Vector3();
+
+  let bi = 0;
+  for (let i = 0; i < nW; i++) {
+    const [x, z] = willowPos[i];
+    const s = 0.9 + Math.random() * 0.5;
+    m4.makeScale(1, s, 1);
+    m4.setPosition(x, hMid + 2.2 * s, z);
+    wTrunks.setMatrixAt(i, m4);
+    m4.makeScale(s, s * 1.2, s);
+    m4.setPosition(x, hMid + 5.4 * s, z);
+    wCrowns.setMatrixAt(i, m4);
+    for (let k = 0; k < BRANCHES; k++) {
+      const a = (k / BRANCHES) * Math.PI * 2 + Math.random() * 0.5;
+      const rr = (0.8 + Math.random() * 1.3) * s;
+      const bl = 1 + Math.random() * 0.6;
+      v.set(x + Math.cos(a) * rr, hMid + 3.4 * s, z + Math.sin(a) * rr);
+      sc.set(1, bl, 1);
+      q.identity();
+      m4.compose(v, q, sc);
+      wBranches.setMatrixAt(bi++, m4);
+    }
+  }
+
+  let fi = 0;
+  for (let i = 0; i < nP; i++) {
+    const [x, z] = peachPos[i];
+    const s = 0.9 + Math.random() * 0.4;
+    m4.makeScale(1, s, 1);
+    m4.setPosition(x, hMid + 1.9 * s, z);
+    pTrunks.setMatrixAt(i, m4);
+    m4.makeScale(s, s, s);
+    m4.setPosition(x, hMid + 4.8 * s, z);
+    pCrowns.setMatrixAt(i, m4);
+    for (let k = 0; k < FLOWERS; k++) {
+      const a = Math.random() * Math.PI * 2;
+      const rr = Math.random() * 1.5 * s;
+      const yy = hMid + (4.3 + (Math.random() - 0.5) * 1.6) * s;
+      const fs = 0.7 + Math.random() * 0.8;
+      v.set(x + Math.cos(a) * rr, yy, z + Math.sin(a) * rr);
+      sc.set(fs, fs, fs);
+      q.identity();
+      m4.compose(v, q, sc);
+      pFlowers.setMatrixAt(fi++, m4);
+    }
+  }
+
+  wTrunks.count = nW; wCrowns.count = nW; wBranches.count = bi;
+  pTrunks.count = nP; pCrowns.count = nP; pFlowers.count = fi;
+  for (const im of [wTrunks, wCrowns, wBranches, pTrunks, pCrowns, pFlowers]) {
+    im.instanceMatrix.needsUpdate = true;
+    grp.add(im);
+  }
+  return grp;
+}
+
+// ---------- 白堤（专属精修：石板路 + 路缘石 + 锦带桥 + 一柳一桃） ----------
+function makeBaiDi(a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const len = Math.hypot(dx, dz);
+  const angle = Math.atan2(dx, dz);
+  const hMid = (a.h + b.h) / 2;
+  const width = 14;
+  const g = new THREE.Group();
+
+  // 堤身（路基）
+  const embank = new THREE.Mesh(
+    new THREE.BoxGeometry(width + 2, 3.0, len),
+    new THREE.MeshStandardMaterial({ color: 0x7a6a52, roughness: 1 })
+  );
+  embank.position.y = hMid - 1.5; g.add(embank);
+
+  // 石板路面
+  const road = new THREE.Mesh(
+    new THREE.BoxGeometry(width, 0.35, len),
+    new THREE.MeshStandardMaterial({ color: 0x9a9284, roughness: 0.95 })
+  );
+  road.position.y = hMid + 0.15; g.add(road);
+
+  // 路缘石（两侧）
+  for (const sx of [-width / 2 + 0.4, width / 2 - 0.4]) {
+    const curb = new THREE.Mesh(
+      new THREE.BoxGeometry(0.9, 0.5, len),
+      new THREE.MeshStandardMaterial({ color: 0x8a8274, roughness: 0.95 })
+    );
+    curb.position.set(sx, hMid + 0.3, 0); g.add(curb);
+  }
+
+  // 锦带桥（白堤中段偏断桥一侧）
+  const bridge = makeStoneArchBridge();
+  bridge.position.set(0, hMid, -len * 0.12);
+  g.add(bridge);
+
+  // 两侧行道树（一柳一桃）
+  g.add(plantCausewayTrees(len, width, hMid));
+
+  g.rotation.y = angle;
+  g.position.set((a.x + b.x) / 2, 0, (a.z + b.z) / 2);
+  g.userData = {
+    title: '白堤',
+    desc: '白居易任杭州刺史时修筑，东起断桥、西至孤山，堤上一株杨柳一株桃。「断桥残雪」「平湖秋月」皆在此。',
+  };
+  enableShadows(g);
+  clickables.push(g);
+  scene.add(g);
+  return g;
+}
+
 // 苏堤
 {
   const a = D('sudi_north'), b = D('sudi_south');
@@ -266,8 +417,7 @@ function makeCauseway(a, b, width, hMid, bridgeCount, title, desc) {
 // 白堤
 {
   const a = D('duanqiao'), b = D('gushan');
-  makeCauseway(a, b, 14, (a.h + b.h) / 2, 2, '白堤',
-    '白居易任杭州刺史时修筑，连接断桥与孤山。「断桥残雪」「平湖秋月」皆在此。');
+  makeBaiDi(a, b);
 }
 // 杨公堤
 {
@@ -300,7 +450,6 @@ function plantWillows() {
   // 沿苏堤/白堤/杨公堤种柳
   const causeways = [
     [D('sudi_north'), D('sudi_south')],
-    [D('duanqiao'), D('gushan')],
     [D('yanggongdi_north'), D('yanggongdi_south')],
   ];
   for (const [a, b] of causeways) {
