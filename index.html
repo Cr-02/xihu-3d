@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>西湖 · 轻量示意建模</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
+  #canvas { display: block; width: 100%; height: 100%; }
+  #hud {
+    position: fixed; top: 16px; left: 16px; z-index: 10;
+    color: #1f3a3d; background: rgba(255,255,255,.72);
+    backdrop-filter: blur(6px); padding: 14px 18px; border-radius: 12px;
+    box-shadow: 0 4px 18px rgba(0,0,0,.12); max-width: 300px; pointer-events: none;
+  }
+  #hud h1 { margin: 0 0 6px; font-size: 18px; }
+  #hud p { margin: 2px 0; font-size: 13px; line-height: 1.6; }
+  #hud .key { display:inline-block; background:#eef4f4; border:1px solid #c9d8d8; border-radius:4px; padding:0 5px; font-size:12px; }
+  #hud .clickable-hint { color:#2c6e6b; font-weight:600; }
+
+  #controls {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 10;
+    display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
+  }
+  #controls button {
+    pointer-events: auto; cursor: pointer; border: none; border-radius: 22px;
+    padding: 9px 15px; font-size: 13px; color: #fff; background: #2c6e6b;
+    box-shadow: 0 3px 12px rgba(0,0,0,.2); transition: transform .1s ease, background .2s ease;
+  }
+  #controls button:hover { background: #1f5754; }
+  #controls button:active { transform: scale(.96); }
+  #controls button.secondary { background: #5b7f7c; }
+  #controls button.tod.active { background: #d98e3d; }
+  #controls button.tod { background: #3d6b8e; }
+
+  #info {
+    position: fixed; right: 18px; top: 18px; z-index: 20; width: 260px;
+    background: rgba(255,255,255,.94); border-radius: 14px; padding: 16px 18px;
+    box-shadow: 0 6px 24px rgba(0,0,0,.18); display: none;
+  }
+  #info h2 { margin: 0 0 6px; font-size: 17px; color: #1f3a3d; }
+  #info p { margin: 0; font-size: 13px; line-height: 1.7; color: #3c5050; }
+  #info .close {
+    position: absolute; top: 8px; right: 12px; cursor: pointer; color: #8aa;
+    font-size: 20px; line-height: 1; user-select: none;
+  }
+  #info .close:hover { color: #333; }
+  #tip {
+    position: fixed; bottom: 62px; left: 50%; transform: translateX(-50%);
+    color: #35504f; font-size: 12px; background: rgba(255,255,255,.6);
+    padding: 4px 12px; border-radius: 20px; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+
+<div id="hud">
+  <h1>🏞️ 西湖 · 轻量示意</h1>
+  <p><span class="key">左键拖拽</span> 旋转　<span class="key">滚轮</span> 缩放　<span class="key">右键拖拽</span> 平移</p>
+  <p class="clickable-hint">👆 点击塔 / 堤 / 山，查看介绍</p>
+  <p style="margin-top:6px;color:#5b7f7c;">宝石山保俶塔 · 夕照山雷峰塔 · 苏堤 · 白堤 · 孤山 · 三潭印月</p>
+</div>
+
+<div id="info">
+  <span class="close" id="infoClose">×</span>
+  <h2 id="infoTitle"></h2>
+  <p id="infoDesc"></p>
+</div>
+
+<div id="tip">湖面为示意几何，方位按真实西湖大致布局</div>
+
+<div id="controls">
+  <button id="btnRotate">⏸ 暂停旋转</button>
+  <button id="btnReset" class="secondary">🎯 回到全景</button>
+  <button class="tod active" data-tod="day">☀️ 白天</button>
+  <button class="tod" data-tod="dusk">🌇 黄昏</button>
+  <button class="tod" data-tod="night">🌙 夜晚</button>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const canvas = document.getElementById('canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xbfe3f0);
+scene.fog = new THREE.Fog(0xbfe3f0, 120, 340);
+
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 1000);
+camera.position.set(55, 42, 72);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 4, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 12;
+controls.maxDistance = 240;
+controls.maxPolarAngle = Math.PI * 0.52;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.6;
+controls.update();
+
+// ---------- 光照 ----------
+const hemi = new THREE.HemisphereLight(0xdff3ff, 0x8fb47a, 0.9);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff4e0, 1.6);
+sun.position.set(60, 90, 40);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -90; sun.shadow.camera.right = 90;
+sun.shadow.camera.top = 90; sun.shadow.camera.bottom = -90;
+sun.shadow.camera.near = 10; sun.shadow.camera.far = 260;
+sun.shadow.bias = -0.0004;
+scene.add(sun);
+const amb = new THREE.AmbientLight(0xffffff, 0.25);
+scene.add(amb);
+
+// 夜晚塔灯
+const towerLights = [
+  new THREE.PointLight(0xffc47a, 0, 22, 2),
+  new THREE.PointLight(0xffc47a, 0, 24, 2),
+  new THREE.PointLight(0xffd9a0, 0, 16, 2)
+];
+towerLights[0].position.set(3, 12, -30);
+towerLights[1].position.set(-7, 13, 30);
+towerLights[2].position.set(10, 6, 7);
+towerLights.forEach(l => scene.add(l));
+
+// ---------- 材质 ----------
+const matWater = new THREE.MeshStandardMaterial({ color: 0x6fb7b4, roughness: 0.15, metalness: 0.05 });
+const matLawn  = new THREE.MeshStandardMaterial({ color: 0x6aa84f, roughness: 0.9 });
+const matHill  = new THREE.MeshStandardMaterial({ color: 0x4d8c3f, roughness: 0.95 });
+const matPath  = new THREE.MeshStandardMaterial({ color: 0xc9b27a, roughness: 0.9 });
+const matStone = new THREE.MeshStandardMaterial({ color: 0xb8b8b0, roughness: 0.7 });
+const matRock  = new THREE.MeshStandardMaterial({ color: 0x8a8f8a, roughness: 0.95 });
+
+// ---------- 湖岸草坪 ----------
+const bank = new THREE.Mesh(new THREE.CircleGeometry(46, 96), matLawn);
+bank.rotation.x = -Math.PI / 2;
+bank.position.y = -0.05;
+bank.receiveShadow = true;
+scene.add(bank);
+
+// ---------- 湖面（近似真实西湖轮廓 + 波浪） ----------
+const lakePts = [
+  [-8,-30],[6,-31],[14,-26],[18,-14],[19,-2],[18,10],[15,20],[9,27],[2,31],
+  [-8,29],[-14,22],[-17,10],[-17,-4],[-14,-16],[-11,-24]
+];
+const lakeShape = new THREE.Shape();
+lakePts.forEach(([x,z], i) => i === 0 ? lakeShape.moveTo(x, z) : lakeShape.lineTo(x, z));
+lakeShape.closePath();
+const waterGeo = new THREE.ShapeGeometry(lakeShape, 56);
+waterGeo.rotateX(-Math.PI / 2);
+const water = new THREE.Mesh(waterGeo, matWater);
+water.position.y = 0.03;
+water.receiveShadow = true;
+scene.add(water);
+
+// ---------- 苏堤 / 白堤 ----------
+function makePath(len, width, x, z, rotY, opts = {}) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(width, 0.5, len), opts.mat || matPath);
+  m.position.set(x, 0.25, z);
+  m.rotation.y = rotY || 0;
+  m.castShadow = true; m.receiveShadow = true;
+  if (opts.userData) m.userData = opts.userData;
+  scene.add(m);
+  return m;
+}
+const suDi = makePath(58, 2.4, -9, 0, 0, {
+  mat: matPath,
+  userData: { title: '苏堤', desc: '北宋苏轼任杭州知州时主持疏浚西湖、以葑泥筑成的长堤，全长约 2.8 公里。「苏堤春晓」位列西湖十景之首。' }
+});
+const baiDi = makePath(24, 2.2, 2, -11, 0.42, {
+  mat: matPath,
+  userData: { title: '白堤', desc: '原名白沙堤，白居易任杭州刺史时修筑，连接断桥与孤山。「平湖秋月」「断桥残雪」皆在此。' }
+});
+makePath(12, 2.0, 12, -3, -0.35);
+
+// 苏堤拱桥
+for (let i = -2; i <= 2; i++) {
+  const bridge = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.6, 1.6, 2.4, 16, 1, true, 0, Math.PI), matStone);
+  bridge.rotation.z = Math.PI / 2;
+  bridge.position.set(-9, 1.2, i * 13);
+  bridge.castShadow = true;
+  scene.add(bridge);
+}
+
+// ---------- 山丘 ----------
+function makeHill(x, z, r, h, opts = {}) {
+  const hill = new THREE.Mesh(new THREE.SphereGeometry(r, 32, 20), opts.mat || matHill);
+  hill.scale.y = h / r;
+  hill.position.set(x, h * 0.5, z);
+  hill.castShadow = true; hill.receiveShadow = true;
+  if (opts.userData) hill.userData = opts.userData;
+  scene.add(hill);
+  return hill;
+}
+makeHill(3, -30, 11, 7);                    // 宝石山
+makeHill(-7, 30, 11, 7);                    // 夕照山
+const gushan = makeHill(-8, -15, 8, 5, {
+  userData: { title: '孤山', desc: '西湖中最大岛屿，上有西泠印社、放鹤亭等。北宋林逋隐居于此，有「梅妻鹤子」的典故。' }
+});
+makeHill(10, 7, 5, 2.4);                    // 三潭印月小岛
+
+// 周边远山
+const rim = [
+  [28,-38,16,12],[-26,-34,15,11],[34,34,16,12],[-30,34,15,11],
+  [-40,2,15,10],[40,0,15,10],[0,-44,14,10],[0,46,14,10]
+];
+rim.forEach(([x,z,r,h]) => makeHill(x, z, r, h, matHill));
+
+// ---------- 树木 ----------
+function makeTree(x, z, s = 1) {
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22*s, 0.3*s, 1.4*s, 8),
+    new THREE.MeshStandardMaterial({ color: 0x7a5230, roughness: 0.9 }));
+  trunk.position.y = 0.7*s; trunk.castShadow = true; g.add(trunk);
+  const crown = new THREE.Mesh(new THREE.ConeGeometry(1.1*s, 2.6*s, 8),
+    new THREE.MeshStandardMaterial({ color: 0x4f9d3f, roughness: 0.9 }));
+  crown.position.y = 2.1*s; crown.castShadow = true; g.add(crown);
+  g.position.set(x, 0, z);
+  g.rotation.y = Math.random() * Math.PI * 2;
+  scene.add(g);
+  return g;
+}
+const rng = (a, b) => a + Math.random() * (b - a);
+for (let i = 0; i < 60; i++) {
+  const ang = Math.random() * Math.PI * 2;
+  const dist = rng(40, 47);
+  makeTree(Math.cos(ang) * dist, Math.sin(ang) * dist * 1.3, rng(0.8, 1.4));
+}
+for (let i = 0; i < 40; i++) makeTree(rng(-20, 20), rng(-24, 24), rng(0.6, 1.2));
+
+// ---------- 宝塔 ----------
+function buildBaochuTower() {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.3, 1.0, 10), matStone);
+  base.position.y = 0.5; base.castShadow = true; g.add(base);
+  let r = 1.7;
+  for (let i = 0; i < 7; i++) {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r*0.9, 0.9, 10), matStone);
+    body.position.y = 1.0 + i*0.85 + 0.45; body.castShadow = true; g.add(body);
+    const eave = new THREE.Mesh(new THREE.CylinderGeometry(r*1.25, r*1.25, 0.16, 10), matRock);
+    eave.position.y = 1.0 + i*0.85 + 0.85; eave.castShadow = true; g.add(eave);
+    r *= 0.86;
+  }
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.8, 10), matStone);
+  tip.position.y = 1.0 + 7*0.85 + 0.9; tip.castShadow = true; g.add(tip);
+  return g;
+}
+function buildLeifengTower() {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.8, 1.6, 8),
+    new THREE.MeshStandardMaterial({ color: 0x9c6b4a, roughness: 0.8 }));
+  base.position.y = 0.8; base.castShadow = true; g.add(base);
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xb0522d, roughness: 0.8 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x4a3b2a, roughness: 0.7 });
+  let r = 3.0;
+  for (let i = 0; i < 5; i++) {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r*0.94, 1.0, 8), wallMat);
+    body.position.y = 1.6 + i*1.15 + 0.5; body.castShadow = true; g.add(body);
+    const eave = new THREE.Mesh(new THREE.CylinderGeometry(r*1.35, r*1.05, 0.3, 8), roofMat);
+    eave.position.y = 1.6 + i*1.15 + 1.0; eave.castShadow = true; g.add(eave);
+    r *= 0.9;
+  }
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(2.2, 2.0, 8), roofMat);
+  roof.position.y = 1.6 + 5*1.15 + 1.1; roof.castShadow = true; g.add(roof);
+  const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.0, 6), matStone);
+  finial.position.y = roof.position.y + 1.4; g.add(finial);
+  return g;
+}
+function buildSmallStupa() {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 0.4, 10), matStone);
+  base.position.y = 0.2; base.castShadow = true; g.add(base);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.38, 1.0, 10), matStone);
+  body.position.y = 0.9; body.castShadow = true; g.add(body);
+  const top = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.7, 10), matStone);
+  top.position.y = 1.7; top.castShadow = true; g.add(top);
+  return g;
+}
+
+const baochu = buildBaochuTower();
+baochu.position.set(3, 4.6, -30);
+baochu.userData = { title: '保俶塔', desc: '位于宝石山上，始建于北宋。与雷峰塔隔湖相对，素有「保俶如美人，雷峰如老衲」之说。' };
+scene.add(baochu);
+
+const leifeng = buildLeifengTower();
+leifeng.position.set(-7, 4.6, 30);
+leifeng.userData = { title: '雷峰塔', desc: '位于夕照山，始建于五代吴越国。因《白蛇传》白娘子被镇雷峰塔的传说闻名，「雷峰夕照」是西湖十景之一。' };
+scene.add(leifeng);
+
+const sanyin = new THREE.Group();
+[[9.2,6.4],[11.4,7.8],[9.6,9.2]].forEach(([x,z]) => {
+  const s = buildSmallStupa();
+  s.position.set(x, 1.6, z);
+  sanyin.add(s);
+});
+sanyin.userData = { title: '三潭印月', desc: '湖中三座石塔，中秋夜塔身烛光映月成三十三轮月影，是西湖十景之一，也是 1 元人民币纸币背面图案。' };
+scene.add(sanyin);
+
+// ---------- 可点击地标集合 ----------
+const clickables = [baochu, leifeng, sanyin, suDi, baiDi, gushan];
+
+// ---------- 荷花 ----------
+const lotusLeaf = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.08, 12),
+  new THREE.MeshStandardMaterial({ color: 0x4f9d3f, roughness: 0.9 }));
+for (let i = 0; i < 40; i++) {
+  const ang = Math.random() * Math.PI * 2;
+  const dist = rng(30, 34);
+  const leaf = lotusLeaf.clone();
+  leaf.position.set(Math.cos(ang) * dist, 0.08, Math.sin(ang) * dist * 1.3);
+  leaf.rotation.x = Math.random() * 0.4 - 0.2;
+  leaf.rotation.z = Math.random() * 0.4 - 0.2;
+  scene.add(leaf);
+}
+
+// ---------- 时段切换 ----------
+const TOD = {
+  day:   { bg:0xbfe3f0, fog:0xbfe3f0, hemiSky:0xdff3ff, hemiI:0.9, sun:0xfff4e0, sunI:1.6, amb:0.25, water:0x6fb7b4, night:false },
+  dusk:  { bg:0xf2b48a, fog:0xf2b48a, hemiSky:0xffd9b0, hemiI:0.7, sun:0xff9a5a, sunI:1.3, amb:0.35, water:0x9a7a68, night:false },
+  night: { bg:0x0a1430, fog:0x0a1430, hemiSky:0x2a3a5a, hemiI:0.5, sun:0x8090c0, sunI:0.5, amb:0.3, water:0x14304a, night:true }
+};
+let currentTod = 'day';
+function setTod(key) {
+  const t = TOD[key];
+  currentTod = key;
+  scene.background = new THREE.Color(t.bg);
+  scene.fog.color = new THREE.Color(t.fog);
+  hemi.color = new THREE.Color(t.hemiSky);
+  hemi.intensity = t.hemiI;
+  sun.color = new THREE.Color(t.sun);
+  sun.intensity = t.sunI;
+  amb.intensity = t.amb;
+  matWater.color.set(t.water);
+  towerLights.forEach(l => l.intensity = t.night ? (l === towerLights[2] ? 0.8 : 1.4) : 0);
+  document.querySelectorAll('.tod').forEach(b => b.classList.toggle('active', b.dataset.tod === key));
+}
+document.querySelectorAll('.tod').forEach(b => b.addEventListener('click', () => setTod(b.dataset.tod)));
+
+// ---------- 点击地标 ----------
+const info = document.getElementById('info');
+const infoTitle = document.getElementById('infoTitle');
+const infoDesc = document.getElementById('infoDesc');
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let downX = 0, downY = 0;
+
+function showInfo(ud) {
+  infoTitle.textContent = ud.title;
+  infoDesc.textContent = ud.desc;
+  info.style.display = 'block';
+}
+function hideInfo() { info.style.display = 'none'; }
+document.getElementById('infoClose').addEventListener('click', hideInfo);
+
+canvas.addEventListener('pointerdown', e => { downX = e.clientX; downY = e.clientY; });
+canvas.addEventListener('pointerup', e => {
+  const dx = e.clientX - downX, dy = e.clientY - downY;
+  if (Math.sqrt(dx*dx + dy*dy) > 6) return; // 拖拽不算点击
+  pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+  pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(clickables, true);
+  if (hits.length) {
+    let o = hits[0].object;
+    while (o && !o.userData.title) o = o.parent;
+    if (o && o.userData.title) showInfo(o.userData);
+    else hideInfo();
+  } else {
+    hideInfo();
+  }
+});
+
+// ---------- 动画循环 ----------
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const t = clock.getElapsedTime();
+
+  // 水面波浪
+  const pos = waterGeo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    pos.setY(i, Math.sin(x * 0.18 + t * 1.4) * 0.14 + Math.cos(z * 0.15 + t * 1.1) * 0.12);
+  }
+  pos.needsUpdate = true;
+  waterGeo.computeVertexNormals();
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+// ---------- 自适应 ----------
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ---------- UI ----------
+const btnRotate = document.getElementById('btnRotate');
+btnRotate.addEventListener('click', () => {
+  controls.autoRotate = !controls.autoRotate;
+  btnRotate.textContent = controls.autoRotate ? '⏸ 暂停旋转' : '▶ 开始旋转';
+});
+document.getElementById('btnReset').addEventListener('click', () => {
+  camera.position.set(55, 42, 72);
+  controls.target.set(0, 4, 0);
+  controls.update();
+});
+</script>
+</body>
+</html>
