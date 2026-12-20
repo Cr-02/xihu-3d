@@ -473,6 +473,46 @@ export function makeDuanqiao() {
   return g;
 }
 
+// ============ 锦带桥（白堤中段单孔石拱桥，精细版） ============
+// 局部坐标同断桥：桥面沿 Z，拱跨 X，Y 从地面起
+export function makeStoneArchBridge() {
+  const g = new THREE.Group();
+  const QING   = mat(0xa9a393, 0.9);   // 青石板
+  const QING_D = mat(0x837d6e, 0.9);   // 深青石
+  const r = 8, width = 11, halfLen = 13;
+
+  // 拱圈
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(r, 0.9, 10, 24, Math.PI), QING);
+  g.add(arch);
+
+  // 桥面中间平段
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(width, 0.7, 9), QING_D);
+  deck.position.y = r - 0.35; g.add(deck);
+
+  // 两端台阶（各 7 级）
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 7; i++) {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(width, 0.55, 1.0), QING);
+      const z = side * (4.5 + i * 1.0 + 0.5);
+      const y = r - 0.35 - (i + 1) * 0.9;
+      step.position.set(0, y, z); g.add(step);
+    }
+  }
+
+  // 桥栏：两侧望柱 + 栏板 + 扶手
+  for (const sx of [-width / 2, width / 2]) {
+    for (let zz = -halfLen; zz <= halfLen; zz += 2.6) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 1.3, 6), QING_D);
+      post.position.set(sx, r + 0.45, zz); g.add(post);
+    }
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.9, halfLen * 2), QING);
+    panel.position.set(sx, r + 0.18, 0); g.add(panel);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, halfLen * 2), QING_D);
+    rail.position.set(sx, r + 0.82, 0); g.add(rail);
+  }
+  return g;
+}
+
 /* ================= 柳树 ================= */
 
 export function makeWillow() {
