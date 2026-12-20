@@ -12,6 +12,8 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 5, 30000);
@@ -28,9 +30,19 @@ controls.autoRotateSpeed = 0.4;
 
 const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x4a5a40, 0.9);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff2dc, 1.6);
-sun.position.set(1500, 2500, 800);
+const sun = new THREE.DirectionalLight(0xfff2dc, 2.2);
+sun.position.set(1800, 2800, 1200);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.near = 200;
+sun.shadow.camera.far = 15000;
+sun.shadow.camera.left = -2200;
+sun.shadow.camera.right = 2200;
+sun.shadow.camera.top = 2200;
+sun.shadow.camera.bottom = -2200;
+sun.shadow.bias = -0.0005;
 scene.add(sun);
+scene.add(sun.target);
 const amb = new THREE.AmbientLight(0xffffff, 0.15);
 scene.add(amb);
 
@@ -77,6 +89,7 @@ function buildTerrain() {
   geo.setIndex(idx);
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: satelliteTex, roughness: 1, metalness: 0 }));
+  mesh.receiveShadow = true;
   scene.add(mesh);
   return mesh;
 }
@@ -104,11 +117,15 @@ const lakeMesh = buildLake();
 
 // ---------- 通用：按地标放置 ----------
 const clickables = [];
+function enableShadows(obj) {
+  obj.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+}
 function place(obj, key, desc) {
   const v = lms[key];
   if (!v) return;
   obj.position.set(v.x, v.h, v.z);
   obj.userData = { title: v.name, desc };
+  enableShadows(obj);
   clickables.push(obj);
   scene.add(obj);
 }
@@ -158,7 +175,7 @@ place(makeBridge(), 'changqiao', '雷峰塔下，梁山伯与祝英台十八相�
   }
   g.position.set(v.x, v.h, v.z);
   g.userData = { title: v.name, desc: '湖中三座石塔，中秋夜塔身烛光映月，1 元纸币背面图案。' };
-  clickables.push(g); scene.add(g);
+  enableShadows(g); clickables.push(g); scene.add(g);
 }
 function makeSmallStupa() {
   const g = new THREE.Group();
@@ -184,7 +201,7 @@ function makeSmallStupa() {
   g.add(hall);
   g.position.set(v.x, v.h, v.z);
   g.userData = { title: '孤山', desc: '湖中最大岛屿，西泠印社、放鹤亭所在，林逋「梅妻鹤子」典故。' };
-  clickables.push(g); scene.add(g);
+  enableShadows(g); clickables.push(g); scene.add(g);
 }
 
 // ---------- 阮公墩（湖中小岛） ----------
@@ -197,7 +214,7 @@ function makeSmallStupa() {
   g.add(pav);
   g.position.set(v.x, v.h, v.z);
   g.userData = { title: v.name, desc: '湖心绿岛，垂柳环碧，「阮墩环碧」。' };
-  clickables.push(g); scene.add(g);
+  enableShadows(g); clickables.push(g); scene.add(g);
 }
 
 // ---------- 长堤通用 ----------
@@ -218,6 +235,7 @@ function makeCauseway(a, b, width, hMid, bridgeCount, title, desc) {
   g.rotation.y = angle;
   g.position.set((a.x + b.x) / 2, 0, (a.z + b.z) / 2);
   g.userData = { title, desc };
+  enableShadows(g);
   clickables.push(g);
   scene.add(g);
 }
@@ -430,11 +448,52 @@ function showCard(t, d) {
 }
 document.getElementById('cardClose').onclick = () => document.getElementById('card').classList.remove('show');
 
+// ---------- 键盘移动 ----------
+const keys = {};
+window.addEventListener('keydown', (e) => { keys[e.code] = true; });
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+// 屏幕方向键（按住移动）
+function bindHold(id, code) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); keys[code] = true; });
+  el.addEventListener('pointerup', () => { keys[code] = false; });
+  el.addEventListener('pointerleave', () => { keys[code] = false; });
+  el.addEventListener('pointercancel', () => { keys[code] = false; });
+}
+bindHold('btnF', 'KeyW');
+bindHold('btnB', 'KeyS');
+bindHold('btnL', 'KeyA');
+bindHold('btnR', 'KeyD');
+const fwd = new THREE.Vector3();
+const right = new THREE.Vector3();
+const moveDir = new THREE.Vector3();
+
 // ---------- 动画 ----------
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
-  const t = clock.getElapsedTime();
+  const dt = Math.min(clock.getDelta(), 0.1);
+  const t = clock.elapsedTime;
+
+  // 前进 / 后退 / 左右平移
+  const speed = 300 * dt;
+  fwd.subVectors(controls.target, camera.position); fwd.y = 0; fwd.normalize();
+  right.crossVectors(fwd, camera.up).normalize();
+  moveDir.set(0, 0, 0);
+  if (keys['KeyW'] || keys['ArrowUp']) moveDir.addScaledVector(fwd, speed);
+  if (keys['KeyS'] || keys['ArrowDown']) moveDir.addScaledVector(fwd, -speed);
+  if (keys['KeyA'] || keys['ArrowLeft']) moveDir.addScaledVector(right, -speed);
+  if (keys['KeyD'] || keys['ArrowRight']) moveDir.addScaledVector(right, speed);
+  if (moveDir.lengthSq() > 0) {
+    camera.position.add(moveDir);
+    controls.target.add(moveDir);
+  }
+
+  // 太阳跟随相机，保证阴影始终在视野内
+  sun.position.set(camera.position.x + 1800, camera.position.y + 2800, camera.position.z + 1200);
+  sun.target.position.copy(controls.target);
+
   if (lakePosAttr.pos) {
     const p = lakePosAttr.pos;
     for (let i = 0; i < p.count; i++) {

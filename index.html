@@ -51,6 +51,21 @@
     border-top-color: #4da3ff; border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 16px; }
   @keyframes spin { to { transform: rotate(360deg); } }
   #loading.hide { opacity: 0; pointer-events: none; }
+  #dpad {
+    position: absolute; left: 24px; bottom: 92px; display: grid;
+    grid-template-columns: 58px 58px 58px; grid-template-rows: 58px 58px;
+    gap: 4px; pointer-events: auto; user-select: none; -webkit-user-select: none;
+  }
+  .dbtn {
+    width: 58px; height: 58px; border-radius: 14px; border: 1px solid rgba(255,255,255,.35);
+    background: rgba(20,24,32,.6); color: #fff; font-size: 22px; cursor: pointer;
+    backdrop-filter: blur(6px); touch-action: none; -webkit-tap-highlight-color: transparent;
+  }
+  .dbtn:active { background: rgba(56,120,200,.85); }
+  #btnF { grid-column: 2; grid-row: 1; }
+  #btnB { grid-column: 2; grid-row: 2; }
+  #btnL { grid-column: 1; grid-row: 2; }
+  #btnR { grid-column: 3; grid-row: 2; }
 </style>
 </head>
 <body>
@@ -60,7 +75,13 @@
     <h1>西湖 · 真实地理 3D</h1>
     <p>真实岸线 · 真实地形高程 · 卫星影像 · 真实地标坐标</p>
   </div>
-  <div id="legend">左键旋转 · 滚轮缩放 · 右键平移 · 👆 点击塔/堤/亭看介绍</div>
+  <div id="legend">左键旋转 · 滚轮缩放 · 右键平移 · W/S 前进后退 · A/D 左右 · 👆 点击景点看介绍</div>
+  <div id="dpad">
+    <button class="dbtn" id="btnF" title="前进 W">▲</button>
+    <button class="dbtn" id="btnL" title="左移 A">◀</button>
+    <button class="dbtn" id="btnR" title="右移 D">▶</button>
+    <button class="dbtn" id="btnB" title="后退 S">▼</button>
+  </div>
   <div id="toolbar">
     <button class="btn" id="btnRotate">⏸ 暂停旋转</button>
     <button class="btn" id="btnReset">🎯 回到全景</button>
