@@ -413,104 +413,182 @@ export function makeBridge() {
   return g;
 }
 
+/* ================= 石材纹理（canvas 程序化：石缝 + 风化斑点） ================= */
+function stoneTexture(base = '#9a9386', joint = '#6b665a') {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = base; ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = joint; ctx.lineWidth = 3;
+  for (let r = 0; r <= 4; r++) {
+    ctx.beginPath(); ctx.moveTo(0, r * 64); ctx.lineTo(256, r * 64); ctx.stroke();
+  }
+  for (let r = 0; r < 4; r++) {
+    const off = (r % 2) * 64;
+    for (let x = off; x <= 256; x += 128) {
+      ctx.beginPath(); ctx.moveTo(x, r * 64); ctx.lineTo(x, (r + 1) * 64); ctx.stroke();
+    }
+  }
+  for (let i = 0; i < 300; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(40,35,30,0.08)';
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2 + Math.random() * 7, 2 + Math.random() * 7);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+function stoneMat(tex, rx = 1, ry = 1, rough = 0.9) {
+  const t = tex.clone();
+  t.repeat.set(rx, ry);
+  t.needsUpdate = true;
+  return new THREE.MeshStandardMaterial({ map: t, roughness: rough, metalness: 0 });
+}
+
+// 望柱（宝瓶柱头）
+function makeBaluster() {
+  const grp = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.18, 8), mat(0x8f897c, 0.9));
+  base.position.y = 0.09; grp.add(base);
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 1.0, 8), mat(0x9a9386, 0.9));
+  shaft.position.y = 0.5; grp.add(shaft);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 0.22, 8), mat(0x8f897c, 0.9));
+  neck.position.y = 1.11; grp.add(neck);
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), mat(0xa8a092, 0.85));
+  belly.scale.y = 0.85; belly.position.y = 1.42; grp.add(belly);
+  const top = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), mat(0x9a9386, 0.85));
+  top.position.y = 1.78; grp.add(top);
+  return grp;
+}
+
+// 抱鼓石（桥头鼓形石）
+function makeDrumStone() {
+  const grp = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.32, 0.9), mat(0x8f897c, 0.9));
+  base.position.y = 0.16; grp.add(base);
+  const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.44, 0.55, 14), mat(0x9a9386, 0.85));
+  drum.rotation.z = Math.PI / 2;
+  drum.position.y = 0.58; grp.add(drum);
+  const boss = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), mat(0xa8a092, 0.8));
+  boss.position.set(0, 0.58, 0); grp.add(boss);
+  return grp;
+}
+
+/* ================= 精细单孔石拱桥主体（拱石分块 + 石材纹理 + 中式栏杆） ================= */
+// 局部坐标：桥面沿 Z（通行），拱跨 X（跨水道），Y 从地面起
+function makeArchBridgeBody() {
+  const g = new THREE.Group();
+  const span = 16, r = span / 2;   // 拱跨 16，半径 8
+  const width = 10;                 // 桥面宽
+  const halfLen = 16;               // 桥半长（含引桥）
+
+  const texWall = stoneTexture('#9a9386', '#6b665a');
+  const texFace = stoneTexture('#8f897c', '#655f54');
+  const mWall = stoneMat(texWall, 2, 1);
+  const mFace = stoneMat(texFace, 3, 1);
+
+  // 1) 拱圈：分块拱石（半圆）+ 龙门石
+  const N = 18;
+  const archThick = width + 0.6;            // 拱圈石比桥身略突出
+  const arcLen = (Math.PI * r) / N;
+  const stoneH = 1.5;
+  for (let i = 0; i < N; i++) {
+    const a = (i + 0.5) / N * Math.PI;
+    const col = (i % 2 === 0) ? 0x9a9386 : 0x8a8476;
+    const s = new THREE.Mesh(new THREE.BoxGeometry(arcLen * 0.97, stoneH, archThick), mat(col, 0.9));
+    s.position.set(Math.cos(a) * r, Math.sin(a) * r, 0);
+    s.rotation.z = a - Math.PI / 2;
+    g.add(s);
+  }
+  const keystone = new THREE.Mesh(new THREE.BoxGeometry(arcLen * 1.2, stoneH + 0.3, archThick + 0.4), mat(0xa8a092, 0.85));
+  keystone.position.set(0, r, 0); g.add(keystone);
+
+  // 2) 桥身侧墙（拱圈两侧，带石缝纹理，向两端延伸 + 翼墙）
+  const wallLen = halfLen - 3;
+  for (const side of [-1, 1]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(width, r * 0.8, wallLen), mWall);
+    wall.position.set(0, r * 0.4, side * (3 + wallLen / 2)); g.add(wall);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(width, r * 0.4, 3), mWall);
+    wing.position.set(0, r * 0.2, side * (halfLen - 1.5)); g.add(wing);
+  }
+
+  // 3) 桥面（拱顶平段，石板纹理）
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(width, 0.6, 10), mFace);
+  deck.position.y = r + 0.3; g.add(deck);
+
+  // 4) 台阶（踏步 + 垂带石）
+  const stepsN = 8;
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < stepsN; i++) {
+      const t = new THREE.Mesh(new THREE.BoxGeometry(width, 0.5, 1.1), mFace);
+      const z = side * (5 + i * 1.1 + 0.55);
+      const y = r + 0.3 - (i + 1) * 0.7;
+      t.position.set(0, y, z); g.add(t);
+    }
+    for (const sx of [-width / 2, width / 2]) {
+      const slant = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.35, stepsN * 1.1), mat(0x8f897c, 0.9));
+      slant.position.set(sx, r + 0.3 - (stepsN / 2) * 0.7, side * (5 + (stepsN / 2) * 1.1));
+      slant.rotation.x = side * 0.55;
+      g.add(slant);
+    }
+  }
+
+  // 5) 栏杆：地栿 + 望柱(宝瓶) + 栏板 + 扶手 + 抱鼓石
+  for (const sx of [-width / 2, width / 2]) {
+    const groundBeam = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, halfLen * 2), mat(0x8f897c, 0.9));
+    groundBeam.position.set(sx, r + 0.6, 0); g.add(groundBeam);
+    const spacing = 2.7;
+    const nPanels = Math.round((halfLen * 2) / spacing);
+    for (let i = 0; i <= nPanels; i++) {
+      const zz = -halfLen + i * spacing;
+      const post = makeBaluster();
+      post.position.set(sx, r + 0.9, zz); g.add(post);
+    }
+    for (let i = 0; i < nPanels; i++) {
+      const panelZ = -halfLen + (i + 0.5) * spacing;
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.8, spacing - 0.45), mWall);
+      panel.position.set(sx, r + 1.2, panelZ); g.add(panel);
+    }
+    const handrail = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, halfLen * 2), mat(0xa8a092, 0.9));
+    handrail.position.set(sx, r + 1.75, 0); g.add(handrail);
+    for (const sz of [-halfLen, halfLen]) {
+      const drum = makeDrumStone();
+      drum.position.set(sx, r + 0.75, sz); g.add(drum);
+    }
+  }
+
+  return g;
+}
+
 // ============ 断桥残雪（单孔石拱桥，专属精修） ============
 // 局部坐标：桥面沿 Z（通行方向），拱跨 X（垂直桥面跨水道），Y 从地面起
 export function makeDuanqiao() {
-  const g = new THREE.Group();
-  const QING   = mat(0xa9a393, 0.9);   // 青石板
-  const QING_D = mat(0x837d6e, 0.9);   // 深青石
-  const SNOW   = mat(0xf5f8fc, 0.72);  // 残雪
-  const span = 18, r = span / 2;       // 拱跨 18，拱半径 9
-  const width = 12;                    // 桥面宽（x）
-  const halfLen = 15;                  // 桥半长（含引桥台阶，z 方向）
+  const g = makeArchBridgeBody();
+  const width = 10, r = 8, halfLen = 16;
+  const SNOW = mat(0xf5f8fc, 0.72);
 
-  // 1) 拱圈：半圆拱，跨 X 方向竖立（Torus 默认 x-y 平面取上半圆）
-  const arch = new THREE.Mesh(new THREE.TorusGeometry(r, 1.0, 10, 24, Math.PI), QING);
-  g.add(arch);
-
-  // 2) 桥面中间平段（拱顶上方）
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(width, 0.8, 10), QING_D);
-  deck.position.y = r - 0.4; g.add(deck);
-
-  // 3) 两端台阶（各 8 级，逐级下到地面）
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 8; i++) {
-      const step = new THREE.Mesh(new THREE.BoxGeometry(width, 0.6, 1.05), QING);
-      const z = side * (5 + i * 1.05 + 0.52);
-      const y = r - 0.4 - (i + 1) * 0.95;
-      step.position.set(0, y, z); g.add(step);
-    }
-  }
-
-  // 4) 桥栏：两侧望柱 + 栏板 + 扶手
-  for (const sx of [-width / 2, width / 2]) {
-    for (let zz = -halfLen; zz <= halfLen; zz += 3.0) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 1.4, 6), QING_D);
-      post.position.set(sx, r + 0.5, zz); g.add(post);
-    }
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.0, halfLen * 2), QING);
-    panel.position.set(sx, r + 0.2, 0); g.add(panel);
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.22, halfLen * 2), QING_D);
-    rail.position.set(sx, r + 0.9, 0); g.add(rail);
-  }
-
-  // 5) 残雪：桥面偏一侧（阴面残雪、阳面化）+ 单侧栏杆积雪
+  // 残雪：桥面偏一侧（阴面残雪、阳面化）+ 单侧栏杆积雪
   const snowDeck = new THREE.Mesh(new THREE.BoxGeometry(width * 0.7, 0.14, 8), SNOW);
-  snowDeck.position.set(-width * 0.15, r - 0.4 + 0.47, 0); g.add(snowDeck);
+  snowDeck.position.set(-width * 0.15, r + 0.66, 0); g.add(snowDeck);
   const snowRail = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, halfLen * 2 * 0.85), SNOW);
-  snowRail.position.set(-width / 2, r + 1.02, 0); g.add(snowRail);
+  snowRail.position.set(-width / 2, r + 1.9, 0); g.add(snowRail);
 
-  // 6) 桥头御碑亭（湖滨端 -Z）+ 石碑
+  // 桥头御碑亭（湖滨端 -Z）+ 石碑
   const pav = makePavilion();
   pav.scale.setScalar(0.5);
   pav.position.set(width / 2 + 5, -0.5, -halfLen - 6);
   g.add(pav);
-  const steleBase = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.6, 1.2), QING);
+  const steleBase = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.6, 1.2), mat(0xa9a393, 0.9));
   steleBase.position.set(0, 0.3, -halfLen - 3); g.add(steleBase);
-  const stele = new THREE.Mesh(new THREE.BoxGeometry(1.8, 3.0, 0.55), QING_D);
+  const stele = new THREE.Mesh(new THREE.BoxGeometry(1.8, 3.0, 0.55), mat(0x837d6e, 0.9));
   stele.position.set(0, 1.8, -halfLen - 3); g.add(stele);
 
   return g;
 }
 
 // ============ 锦带桥（白堤中段单孔石拱桥，精细版） ============
-// 局部坐标同断桥：桥面沿 Z，拱跨 X，Y 从地面起
 export function makeStoneArchBridge() {
-  const g = new THREE.Group();
-  const QING   = mat(0xa9a393, 0.9);   // 青石板
-  const QING_D = mat(0x837d6e, 0.9);   // 深青石
-  const r = 8, width = 11, halfLen = 13;
-
-  // 拱圈
-  const arch = new THREE.Mesh(new THREE.TorusGeometry(r, 0.9, 10, 24, Math.PI), QING);
-  g.add(arch);
-
-  // 桥面中间平段
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(width, 0.7, 9), QING_D);
-  deck.position.y = r - 0.35; g.add(deck);
-
-  // 两端台阶（各 7 级）
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 7; i++) {
-      const step = new THREE.Mesh(new THREE.BoxGeometry(width, 0.55, 1.0), QING);
-      const z = side * (4.5 + i * 1.0 + 0.5);
-      const y = r - 0.35 - (i + 1) * 0.9;
-      step.position.set(0, y, z); g.add(step);
-    }
-  }
-
-  // 桥栏：两侧望柱 + 栏板 + 扶手
-  for (const sx of [-width / 2, width / 2]) {
-    for (let zz = -halfLen; zz <= halfLen; zz += 2.6) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 1.3, 6), QING_D);
-      post.position.set(sx, r + 0.45, zz); g.add(post);
-    }
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.9, halfLen * 2), QING);
-    panel.position.set(sx, r + 0.18, 0); g.add(panel);
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, halfLen * 2), QING_D);
-    rail.position.set(sx, r + 0.82, 0); g.add(rail);
-  }
-  return g;
+  return makeArchBridgeBody();
 }
 
 /* ================= 柳树 ================= */
