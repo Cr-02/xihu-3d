@@ -413,6 +413,66 @@ export function makeBridge() {
   return g;
 }
 
+// ============ 断桥残雪（单孔石拱桥，专属精修） ============
+// 局部坐标：桥面沿 Z（通行方向），拱跨 X（垂直桥面跨水道），Y 从地面起
+export function makeDuanqiao() {
+  const g = new THREE.Group();
+  const QING   = mat(0xa9a393, 0.9);   // 青石板
+  const QING_D = mat(0x837d6e, 0.9);   // 深青石
+  const SNOW   = mat(0xf5f8fc, 0.72);  // 残雪
+  const span = 18, r = span / 2;       // 拱跨 18，拱半径 9
+  const width = 12;                    // 桥面宽（x）
+  const halfLen = 15;                  // 桥半长（含引桥台阶，z 方向）
+
+  // 1) 拱圈：半圆拱，跨 X 方向竖立（Torus 默认 x-y 平面取上半圆）
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(r, 1.0, 10, 24, Math.PI), QING);
+  g.add(arch);
+
+  // 2) 桥面中间平段（拱顶上方）
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(width, 0.8, 10), QING_D);
+  deck.position.y = r - 0.4; g.add(deck);
+
+  // 3) 两端台阶（各 8 级，逐级下到地面）
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 8; i++) {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(width, 0.6, 1.05), QING);
+      const z = side * (5 + i * 1.05 + 0.52);
+      const y = r - 0.4 - (i + 1) * 0.95;
+      step.position.set(0, y, z); g.add(step);
+    }
+  }
+
+  // 4) 桥栏：两侧望柱 + 栏板 + 扶手
+  for (const sx of [-width / 2, width / 2]) {
+    for (let zz = -halfLen; zz <= halfLen; zz += 3.0) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 1.4, 6), QING_D);
+      post.position.set(sx, r + 0.5, zz); g.add(post);
+    }
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.0, halfLen * 2), QING);
+    panel.position.set(sx, r + 0.2, 0); g.add(panel);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.22, halfLen * 2), QING_D);
+    rail.position.set(sx, r + 0.9, 0); g.add(rail);
+  }
+
+  // 5) 残雪：桥面偏一侧（阴面残雪、阳面化）+ 单侧栏杆积雪
+  const snowDeck = new THREE.Mesh(new THREE.BoxGeometry(width * 0.7, 0.14, 8), SNOW);
+  snowDeck.position.set(-width * 0.15, r - 0.4 + 0.47, 0); g.add(snowDeck);
+  const snowRail = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, halfLen * 2 * 0.85), SNOW);
+  snowRail.position.set(-width / 2, r + 1.02, 0); g.add(snowRail);
+
+  // 6) 桥头御碑亭（湖滨端 -Z）+ 石碑
+  const pav = makePavilion();
+  pav.scale.setScalar(0.5);
+  pav.position.set(width / 2 + 5, -0.5, -halfLen - 6);
+  g.add(pav);
+  const steleBase = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.6, 1.2), QING);
+  steleBase.position.set(0, 0.3, -halfLen - 3); g.add(steleBase);
+  const stele = new THREE.Mesh(new THREE.BoxGeometry(1.8, 3.0, 0.55), QING_D);
+  stele.position.set(0, 1.8, -halfLen - 3); g.add(stele);
+
+  return g;
+}
+
 /* ================= 柳树 ================= */
 
 export function makeWillow() {
