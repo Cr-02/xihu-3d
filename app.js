@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   makeBaochuTower, makeLeifengTower, makeLiuheTower, makeChenghuangGe,
   makeTemple, makeBellTower, makeShrine, makePavilion, makeBridge,
-  makeWillow, buildLotusField,
+  makeDuanqiao, makeWillow, buildLotusField,
 } from './models.js';
 
 const canvas = document.getElementById('c');
@@ -162,6 +162,23 @@ place(makeBellTower(), 'bei_gaofeng', '西湖群山西北高峰，海拔 314 米
 
 // ---------- 桥 ----------
 place(makeBridge(), 'changqiao', '雷峰塔下，梁山伯与祝英台十八相送之地。');
+
+// ---------- 断桥残雪（专属精修：单孔石拱桥） ----------
+{
+  const v = D('duanqiao'), a = D('gushan');
+  const angle = Math.atan2(a.x - v.x, a.z - v.z); // 桥面沿白堤方向
+  const bridge = makeDuanqiao();
+  bridge.rotation.y = angle;
+  bridge.position.set(v.x, v.h, v.z);
+  bridge.userData = {
+    title: '断桥残雪',
+    desc: '白堤东端的单孔石拱桥。冬日雪后，桥面阳处雪融、阴处残雪未消，远望若断，「断桥残雪」由此得名。白娘子与许仙亦在此雨中借伞相遇。',
+    focus: true,
+  };
+  enableShadows(bridge);
+  clickables.push(bridge);
+  scene.add(bridge);
+}
 
 // ---------- 三潭印月（湖中三石塔） ----------
 {
@@ -438,7 +455,10 @@ canvas.addEventListener('pointerup', (e) => {
   if (hits.length) {
     let o = hits[0].object;
     while (o && !o.userData.title) o = o.parent;
-    if (o && o.userData.title) showCard(o.userData.title, o.userData.desc);
+    if (o && o.userData.title) {
+      if (o.userData.focus) enterDetail(o, o.userData.title, o.userData.desc);
+      else showCard(o.userData.title, o.userData.desc);
+    }
   }
 });
 function showCard(t, d) {
@@ -447,6 +467,63 @@ function showCard(t, d) {
   document.getElementById('card').classList.add('show');
 }
 document.getElementById('cardClose').onclick = () => document.getElementById('card').classList.remove('show');
+
+// ---------- 景点过渡动画（飞向 → 淡出 → 浮现景点） ----------
+const fade = document.getElementById('fade');
+const btnBack = document.getElementById('btnBack');
+function hideCard() { document.getElementById('card').classList.remove('show'); }
+
+function easeInOutCubic(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+
+let flyAnim = null;
+function flyTo(toPos, toTarget, duration, onDone) {
+  const fromPos = camera.position.clone();
+  const fromTarget = controls.target.clone();
+  const start = performance.now();
+  flyAnim = { fromPos, fromTarget, toPos, toTarget, start, duration, onDone };
+  controls.autoRotate = false;
+}
+
+let detailMode = false;
+let savedPos = null, savedTarget = null;
+
+function enterDetail(obj, title, desc) {
+  if (detailMode || flyAnim) return;
+  detailMode = true;
+  savedPos = camera.position.clone();
+  savedTarget = controls.target.clone();
+  const center = obj.position.clone(); center.y += 5;
+  const dist = 90;
+  const toPos = center.clone().add(new THREE.Vector3(dist * 0.7, dist * 0.5, dist * 0.8));
+  const toTarget = center.clone();
+  flyTo(toPos, toTarget, 1.15, () => {
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = 1.1;
+  });
+  setTimeout(() => { fade.style.opacity = '1'; }, 550);
+  setTimeout(() => {
+    fade.style.opacity = '0';
+    showCard(title, desc);
+    btnBack.style.display = 'block';
+  }, 1050);
+}
+
+function exitDetail() {
+  if (!detailMode) return;
+  detailMode = false;
+  controls.autoRotate = false;
+  fade.style.opacity = '1';
+  setTimeout(() => {
+    hideCard();
+    btnBack.style.display = 'none';
+    fade.style.opacity = '0';
+    flyTo(savedPos, savedTarget, 1.15, () => {
+      controls.autoRotate = true;
+      controls.autoRotateSpeed = 0.4;
+    });
+  }, 380);
+}
+btnBack.addEventListener('click', exitDetail);
 
 // ---------- 键盘移动 ----------
 const keys = {};
@@ -485,9 +562,22 @@ function animate() {
   if (keys['KeyS'] || keys['ArrowDown']) moveDir.addScaledVector(fwd, -speed);
   if (keys['KeyA'] || keys['ArrowLeft']) moveDir.addScaledVector(right, -speed);
   if (keys['KeyD'] || keys['ArrowRight']) moveDir.addScaledVector(right, speed);
-  if (moveDir.lengthSq() > 0) {
+  if (!detailMode && moveDir.lengthSq() > 0) {
     camera.position.add(moveDir);
     controls.target.add(moveDir);
+  }
+
+  // 过渡飞行动画
+  if (flyAnim) {
+    const k = Math.min((performance.now() - flyAnim.start) / flyAnim.duration, 1);
+    const e = easeInOutCubic(k);
+    camera.position.lerpVectors(flyAnim.fromPos, flyAnim.toPos, e);
+    controls.target.lerpVectors(flyAnim.fromTarget, flyAnim.toTarget, e);
+    if (k >= 1) {
+      const done = flyAnim.onDone;
+      flyAnim = null;
+      if (done) done();
+    }
   }
 
   // 太阳跟随相机，保证阴影始终在视野内
